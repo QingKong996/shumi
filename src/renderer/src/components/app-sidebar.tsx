@@ -10,6 +10,7 @@ import {
   Settings,
   Trash2
 } from 'lucide-react'
+import { ContextMenu } from 'radix-ui'
 import { useTranslation } from 'react-i18next'
 
 import type { HarnessId } from '../../../shared/harness'
@@ -22,11 +23,15 @@ type SidebarProps = {
   projects: ProjectItem[]
   activeWorkspaceId: string | null
   activeWorkerId: string | null
+  expandedProjectIds: ReadonlySet<string>
+  onToggleProjectExpanded: (projectId: string) => void
+  onExpandProject: (projectId: string) => void
   onSelectWorkspace: (workspaceId: string) => void
   onSelectWorker: (workspaceId: string, workerId: string) => void
   onCreateProject: (name: string, folderPath: string) => ProjectItem
   onCreateWorkspace: (projectId: string, name: string) => WorkspaceItem | null
   onAddWorker: (workspaceId: string, harness: HarnessId) => void
+  onDeleteWorker: (workspaceId: string, workerId: string) => void
   onDeleteProject: (projectId: string) => void
   onOpenSettings: () => void
 }
@@ -35,42 +40,31 @@ function AppSidebar({
   projects,
   activeWorkspaceId,
   activeWorkerId,
+  expandedProjectIds,
+  onToggleProjectExpanded,
+  onExpandProject,
   onSelectWorkspace,
   onSelectWorker,
   onCreateProject,
   onCreateWorkspace,
   onAddWorker,
+  onDeleteWorker,
   onDeleteProject,
   onOpenSettings
 }: SidebarProps): React.JSX.Element {
   const { t } = useTranslation()
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(new Set())
   const [createProjectOpen, setCreateProjectOpen] = useState(false)
   const [workspaceProjectId, setWorkspaceProjectId] = useState<string | null>(null)
-
-  const toggleProject = (projectId: string): void => {
-    setExpandedProjectIds((current) => {
-      const next = new Set(current)
-
-      if (next.has(projectId)) {
-        next.delete(projectId)
-      } else {
-        next.add(projectId)
-      }
-
-      return next
-    })
-  }
 
   const handleCreateProject = (name: string, folderPath: string): void => {
     const project = onCreateProject(name, folderPath)
 
-    setExpandedProjectIds((current) => new Set(current).add(project.id))
+    onExpandProject(project.id)
   }
 
   const handleCreateWorkspace = (projectId: string, name: string): void => {
     onCreateWorkspace(projectId, name)
-    setExpandedProjectIds((current) => new Set(current).add(projectId))
+    onExpandProject(projectId)
   }
 
   const confirmDeleteProject = (project: ProjectItem): void => {
@@ -85,13 +79,11 @@ function AppSidebar({
     <>
       <aside className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
         <div className="flex h-12 shrink-0 items-center px-3 pt-1">
-          <span className="px-1 text-14 font-semibold tracking-tight">Shumi</span>
+          <span className="px-1 text-base font-semibold tracking-tight">Shumi</span>
         </div>
 
         <div className="mt-8 flex h-6 shrink-0 items-center justify-between px-3">
-          <span className="text-11 font-medium text-muted-foreground">
-            {t('sidebar.projects')}
-          </span>
+          <span className="text-xs font-medium text-muted-foreground">{t('sidebar.projects')}</span>
           <button
             type="button"
             aria-label={t('project.create')}
@@ -125,12 +117,12 @@ function AppSidebar({
                     type="button"
                     aria-expanded={isExpanded}
                     className={cn(
-                      'flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-13 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                      'flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                       hasActiveWorkspace
                         ? 'font-medium text-sidebar-foreground'
                         : 'text-muted-foreground'
                     )}
-                    onClick={() => toggleProject(project.id)}
+                    onClick={() => onToggleProjectExpanded(project.id)}
                   >
                     {isExpanded ? (
                       <ChevronDown
@@ -186,7 +178,7 @@ function AppSidebar({
                               type="button"
                               aria-current={isActive ? 'true' : undefined}
                               className={cn(
-                                'flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-13 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                                'flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                                 isActive
                                   ? 'font-medium text-sidebar-accent-foreground'
                                   : 'text-muted-foreground hover:text-sidebar-accent-foreground'
@@ -210,22 +202,42 @@ function AppSidebar({
                                 const isActiveWorker = isActive && worker.id === activeWorkerId
 
                                 return (
-                                  <button
-                                    key={worker.id}
-                                    type="button"
-                                    aria-current={isActiveWorker ? 'page' : undefined}
-                                    title={worker.model ?? undefined}
-                                    className={cn(
-                                      'flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-12 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                                      isActiveWorker
-                                        ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
-                                        : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
-                                    )}
-                                    onClick={() => onSelectWorker(workspace.id, worker.id)}
-                                  >
-                                    <WorkerGlyph harness={worker.harness} />
-                                    <span className="truncate">{worker.name}</span>
-                                  </button>
+                                  <ContextMenu.Root key={worker.id}>
+                                    <ContextMenu.Trigger asChild>
+                                      <button
+                                        type="button"
+                                        aria-current={isActiveWorker ? 'page' : undefined}
+                                        title={worker.model ?? undefined}
+                                        className={cn(
+                                          'flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                                          isActiveWorker
+                                            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+                                            : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground'
+                                        )}
+                                        onClick={() => onSelectWorker(workspace.id, worker.id)}
+                                      >
+                                        <WorkerGlyph harness={worker.harness} />
+                                        <span className="min-w-0 flex-1 truncate">
+                                          {worker.name}
+                                        </span>
+                                      </button>
+                                    </ContextMenu.Trigger>
+
+                                    <ContextMenu.Portal>
+                                      <ContextMenu.Content className="z-[60] min-w-36 origin-[var(--radix-context-menu-content-transform-origin)] overflow-hidden rounded-xl border border-border-strong bg-surface p-1 text-foreground shadow-popover outline-none data-[state=closed]:animate-select-out data-[state=open]:animate-select-in motion-reduce:animate-none">
+                                        <ContextMenu.Item
+                                          className="flex cursor-default select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-danger outline-none transition-colors focus:bg-danger-solid/10 focus:text-danger"
+                                          onSelect={() => onDeleteWorker(workspace.id, worker.id)}
+                                        >
+                                          <Trash2
+                                            className="size-3.5 shrink-0"
+                                            strokeWidth={1.75}
+                                          />
+                                          <span>{t('worker.delete')}</span>
+                                        </ContextMenu.Item>
+                                      </ContextMenu.Content>
+                                    </ContextMenu.Portal>
+                                  </ContextMenu.Root>
                                 )
                               })}
                             </div>
@@ -237,7 +249,7 @@ function AppSidebar({
                     {project.workspaces.length === 0 && (
                       <button
                         type="button"
-                        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-13 text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         onClick={() => setWorkspaceProjectId(project.id)}
                       >
                         <Plus className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -254,7 +266,7 @@ function AppSidebar({
         <div className="mt-auto p-2">
           <button
             type="button"
-            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-13 text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             onClick={onOpenSettings}
           >
             <Settings className="size-4 shrink-0" strokeWidth={1.75} />
@@ -294,7 +306,7 @@ function AppSidebar({
 function WorkerGlyph({ harness }: { harness: HarnessId }): React.JSX.Element {
   const Icon = harness === 'pi' ? Pi : Codex
 
-  return <Icon.Avatar size={14} shape="square" />
+  return <Icon size={14} className="shrink-0" aria-hidden="true" />
 }
 
 export default AppSidebar

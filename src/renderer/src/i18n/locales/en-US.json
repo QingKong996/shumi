@@ -1,11 +1,21 @@
 {
   "app": {
-    "resizeSidebar": "Resize sidebar"
+    "resizeSidebar": "Resize sidebar",
+    "resizeRightSidebar": "Resize right sidebar"
   },
   "sidebar": {
     "projects": "Projects",
     "navigation": "Projects and workspaces",
     "settings": "Settings"
+  },
+  "rightSidebar": {
+    "tabsLabel": "Right sidebar tabs",
+    "tabs": {
+      "sessions": "Sessions"
+    },
+    "refreshSessions": "Refresh sessions",
+    "open": "Open right sidebar",
+    "close": "Collapse right sidebar"
   },
   "common": {
     "close": "Close",
@@ -36,10 +46,23 @@
     "detecting": "Detecting harnesses",
     "detectionError": "Harness detection failed",
     "noHarness": "No harness is available",
-    "empty": "This workspace has no workers"
+    "loadingSessions": "Loading sessions",
+    "sessionsError": "Could not load sessions",
+    "noSessions": "No sessions available to import for this project",
+    "empty": "This workspace has no workers",
+    "delete": "Delete"
   },
   "chat": {
-    "empty": "Start a conversation",
+    "loadingHistory": "Loading conversation",
+    "importFailed": "Failed to load session",
+    "importErrors": {
+      "activeWriter": "This session is currently in use by another process",
+      "notFound": "Session not found",
+      "timeout": "Timed out loading session",
+      "cliNotFound": "Harness executable was not found"
+    },
+    "retry": "Retry",
+    "sessionNotLinked": "This session is not connected. Import it again to continue.",
     "placeholder": "Ask anything...",
     "sessionEnded": "This session has ended. Create a new worker.",
     "model": "Model",

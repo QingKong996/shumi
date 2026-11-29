@@ -35,6 +35,44 @@ function createCodexAdapter(): CodexAdapterFixture {
           }
         })
       })
+    } else if (record.method === 'thread/resume') {
+      queueMicrotask(() => {
+        transport.emit({
+          id: record.id,
+          result: {
+            model: 'gpt-5-codex',
+            reasoningEffort: 'high',
+            thread: {
+              id: 'thread-existing',
+              model: 'gpt-5-codex',
+              reasoningEffort: 'high',
+              status: { type: 'idle' },
+              turns: [
+                {
+                  id: 'turn-existing',
+                  status: 'completed',
+                  startedAt: 1_700_000_000,
+                  items: [
+                    {
+                      id: 'item-user',
+                      type: 'userMessage',
+                      content: [{ type: 'input_text', text: 'hello' }]
+                    },
+                    { id: 'item-assistant', type: 'agentMessage', text: 'hi' },
+                    {
+                      id: 'item-shell',
+                      type: 'commandExecution',
+                      command: 'ls',
+                      status: 'completed',
+                      aggregatedOutput: 'file'
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        })
+      })
     } else if (record.method === 'turn/start') {
       queueMicrotask(() => {
         transport.emit({
@@ -71,6 +109,57 @@ async function startCodexAdapter(): Promise<CodexAdapterFixture> {
 }
 
 describe('CodexHarnessAdapter', () => {
+  it('resumes a thread and restores its history', async () => {
+    const { adapter, transport } = createCodexAdapter()
+
+    const result = await adapter.start({
+      cwd: 'C:\\repo',
+      resumeId: 'thread-existing',
+      model: 'gpt-5-codex',
+      effort: 'high'
+    })
+
+    expect(transport.sent).toContainEqual(
+      expect.objectContaining({
+        method: 'thread/resume',
+        params: expect.objectContaining({
+          threadId: 'thread-existing',
+          cwd: 'C:\\repo',
+          model: 'gpt-5-codex'
+        })
+      })
+    )
+    expect(result).toMatchObject({
+      nativeSessionId: 'thread-existing',
+      status: 'idle'
+    })
+    expect(result.history).toEqual([
+      {
+        type: 'message',
+        id: 'item-user',
+        role: 'user',
+        content: [{ type: 'text', text: 'hello' }],
+        timestamp: 1_700_000_000_000
+      },
+      {
+        type: 'message',
+        id: 'item-assistant',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+        timestamp: 1_700_000_000_000
+      },
+      {
+        type: 'tool',
+        id: 'item-shell',
+        name: 'shell',
+        input: { command: 'ls', cwd: null, commandActions: [] },
+        output: 'file',
+        status: 'completed',
+        timestamp: 1_700_000_000_000
+      }
+    ])
+  })
+
   it('initializes, starts a thread, and maps messages and tools', async () => {
     const { adapter, events, transport } = await startCodexAdapter()
 

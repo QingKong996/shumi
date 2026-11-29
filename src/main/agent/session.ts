@@ -4,7 +4,7 @@ import type {
   ShumiPromptResponse,
   ShumiSessionOptions
 } from '../../shared/agent/events'
-import type { HarnessAdapter, HarnessStartOptions } from './harness-adapter'
+import type { HarnessAdapter, HarnessSessionStart, HarnessStartOptions } from './harness-adapter'
 import { ShumiEventBus } from './event-bus'
 
 export class ShumiAgentSession {
@@ -20,14 +20,15 @@ export class ShumiAgentSession {
     return this.bus.subscribe(listener)
   }
 
-  async start(options: HarnessStartOptions): Promise<void> {
+  async start(options: HarnessStartOptions): Promise<HarnessSessionStart> {
     if (this.started) {
       throw new Error('Agent session has already started')
     }
 
     try {
-      await this.adapter.start(options)
+      const result = await this.adapter.start(options)
       this.started = true
+      return result
     } catch (error) {
       await this.adapter.stop().catch(() => undefined)
       this.bus.publish({

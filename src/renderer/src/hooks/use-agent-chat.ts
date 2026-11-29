@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type {
   ShumiEvent,
+  ShumiHistoryEntry,
   ShumiMessageContent,
   ShumiPromptQuestion,
   ShumiPromptResponse
 } from '../../../shared/agent/events'
 import type { HarnessId } from '../../../shared/harness'
+import { loadChatCache, saveChatCache, type ChatCache } from '@/lib/session-cache'
 
 export type WorkerChatStatus = 'idle' | 'starting' | 'running' | 'stopping' | 'ended' | 'failed'
 
@@ -59,6 +61,8 @@ export type WorkerChat = {
   requests: ChatRequest[]
   usage: ChatUsage
   ended: boolean
+  linked: boolean
+  importError: string | null
 }
 
 export type WorkerAgentOptions = {
@@ -68,6 +72,14 @@ export type WorkerAgentOptions = {
 
 export type AgentChatController = {
   chats: Record<string, WorkerChat>
+  importSession: (
+    workerId: string,
+    harness: HarnessId,
+    cwd: string,
+    resumeId: string,
+    model: string | null,
+    effort: string | null
+  ) => Promise<void>
   send: (
     workerId: string,
     harness: HarnessId,
@@ -87,16 +99,60 @@ const EMPTY_CHAT: WorkerChat = {
   status: 'idle',
   requests: [],
   usage: {},
-  ended: false
+  ended: false,
+  linked: false,
+  importError: null
 }
 
-export function useAgentChat(): AgentChatController {
-  const [chats, setChats] = useState<Record<string, WorkerChat>>({})
+type UseAgentChatOptions = {
+  onSessionBound?: (workerId: string, nativeSessionId: string, cwd: string) => void
+}
+
+const CHAT_CACHE_DEBOUNCE_MS = 300
+
+function createInitialChats(): Record<string, WorkerChat> {
+  const cached = loadChatCache()
+  const initial: Record<string, WorkerChat> = {}
+
+  for (const [workerId, entries] of Object.entries(cached)) {
+    initial[workerId] = {
+      ...EMPTY_CHAT,
+      entries
+    }
+  }
+
+  return initial
+}
+
+export function useAgentChat(options: UseAgentChatOptions = {}): AgentChatController {
+  const [chats, setChats] = useState<Record<string, WorkerChat>>(createInitialChats)
   const workerSessions = useRef(new Map<string, string>())
   const sessionWorkers = useRef(new Map<string, string>())
   const pendingStarts = useRef(new Map<string, Promise<string>>())
   const forgottenWorkers = useRef(new Set<string>())
   const terminalWorkers = useRef(new Set<string>())
+  const resumeIds = useRef(new Map<string, string>())
+  const onSessionBoundRef = useRef(options.onSessionBound)
+
+  useEffect(() => {
+    onSessionBoundRef.current = options.onSessionBound
+  }, [options.onSessionBound])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const nextCache: ChatCache = {}
+
+      for (const [workerId, chat] of Object.entries(chats)) {
+        if (chat.entries.length > 0) {
+          nextCache[workerId] = chat.entries
+        }
+      }
+
+      saveChatCache(nextCache)
+    }, CHAT_CACHE_DEBOUNCE_MS)
+
+    return () => clearTimeout(timer)
+  }, [chats])
 
   const updateChat = useCallback(
     (workerId: string, update: (chat: WorkerChat) => WorkerChat): void => {
@@ -120,98 +176,159 @@ export function useAgentChat(): AgentChatController {
     [updateChat]
   )
 
-  const ensureSession = (
-    workerId: string,
-    harness: HarnessId,
-    cwd: string,
-    model: string | null,
-    effort: string | null
-  ): Promise<string> => {
-    if (terminalWorkers.current.has(workerId)) {
-      throw new Error('This worker session has ended. Create a new worker to continue.')
-    }
+  const ensureSession = useCallback(
+    (
+      workerId: string,
+      harness: HarnessId,
+      cwd: string,
+      model: string | null,
+      effort: string | null
+    ): Promise<string> => {
+      if (terminalWorkers.current.has(workerId)) {
+        throw new Error('This worker session has ended. Create a new worker to continue.')
+      }
 
-    const existing = workerSessions.current.get(workerId)
+      const existing = workerSessions.current.get(workerId)
 
-    if (existing) {
-      return Promise.resolve(existing)
-    }
+      if (existing) {
+        return Promise.resolve(existing)
+      }
 
-    const pending = pendingStarts.current.get(workerId)
+      const pending = pendingStarts.current.get(workerId)
 
-    if (pending) {
-      return pending
-    }
+      if (pending) {
+        return pending
+      }
 
-    updateChat(workerId, (chat) => ({ ...chat, status: 'starting' }))
-    const start = window.api.agent
-      .start({
+      updateChat(workerId, (chat) => ({ ...chat, status: 'starting' }))
+      const resumeId = resumeIds.current.get(workerId) ?? null
+      const sessionInput = {
         harness,
         cwd,
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {})
-      })
-      .then(async ({ sessionId }) => {
-        workerSessions.current.set(workerId, sessionId)
-        sessionWorkers.current.set(sessionId, workerId)
+      }
+      const start = (
+        resumeId
+          ? window.api.agent.resume({ ...sessionInput, resumeId })
+          : window.api.agent.start(sessionInput)
+      )
+        .then(async ({ sessionId, nativeSessionId, history, status }) => {
+          workerSessions.current.set(workerId, sessionId)
+          sessionWorkers.current.set(sessionId, workerId)
 
-        if (forgottenWorkers.current.has(workerId)) {
-          await window.api.agent.stop(sessionId).catch(() => undefined)
-          throw new Error('Worker was removed')
+          if (forgottenWorkers.current.has(workerId)) {
+            await window.api.agent.stop(sessionId).catch(() => undefined)
+            throw new Error('Worker was removed')
+          }
+
+          if (nativeSessionId) {
+            resumeIds.current.set(workerId, nativeSessionId)
+            onSessionBoundRef.current?.(workerId, nativeSessionId, cwd)
+          }
+
+          const historyEntries = chatEntriesFromHistory(history)
+
+          updateChat(workerId, (chat) => ({
+            ...chat,
+            status,
+            linked: true,
+            importError: null,
+            entries: resumeId ? historyEntries : mergeHistoryEntries(chat.entries, historyEntries)
+          }))
+          return sessionId
+        })
+        .catch((error: unknown) => {
+          if (!forgottenWorkers.current.has(workerId)) {
+            updateChat(workerId, (chat) => ({ ...chat, status: 'failed', linked: false }))
+          }
+
+          throw error
+        })
+        .finally(() => {
+          pendingStarts.current.delete(workerId)
+        })
+
+      pendingStarts.current.set(workerId, start)
+      return start
+    },
+    [updateChat]
+  )
+
+  const importSession = useCallback(
+    async (
+      workerId: string,
+      harness: HarnessId,
+      cwd: string,
+      resumeId: string,
+      model: string | null,
+      effort: string | null
+    ): Promise<void> => {
+      if (terminalWorkers.current.has(workerId)) {
+        return
+      }
+
+      resumeIds.current.set(workerId, resumeId)
+      updateChat(workerId, (chat) => ({ ...chat, importError: null }))
+
+      try {
+        await ensureSession(workerId, harness, cwd, model, effort)
+      } catch (error) {
+        if (!forgottenWorkers.current.has(workerId)) {
+          updateChat(workerId, (chat) => ({
+            ...chat,
+            status: 'failed',
+            linked: false,
+            importError: errorMessage(error)
+          }))
         }
+      }
+    },
+    [ensureSession, updateChat]
+  )
 
-        updateChat(workerId, (chat) => ({ ...chat, status: 'idle' }))
-        return sessionId
-      })
-      .catch((error: unknown) => {
-        updateChat(workerId, (chat) => ({ ...chat, status: 'failed' }))
-        throw error
-      })
-      .finally(() => {
-        pendingStarts.current.delete(workerId)
-      })
+  const send = useCallback(
+    async (
+      workerId: string,
+      harness: HarnessId,
+      cwd: string,
+      text: string,
+      model: string | null,
+      effort: string | null
+    ): Promise<void> => {
+      const message = text.trim()
 
-    pendingStarts.current.set(workerId, start)
-    return start
-  }
+      if (!message) {
+        return
+      }
 
-  const send = async (
-    workerId: string,
-    harness: HarnessId,
-    cwd: string,
-    text: string,
-    model: string | null,
-    effort: string | null
-  ): Promise<void> => {
-    const message = text.trim()
+      updateChat(workerId, (chat) => ({
+        ...chat,
+        entries: [
+          ...chat.entries,
+          {
+            kind: 'message',
+            id: crypto.randomUUID(),
+            role: 'user',
+            text: message,
+            reasoning: '',
+            streaming: false
+          }
+        ]
+      }))
 
-    if (!message) {
-      return
-    }
-
-    updateChat(workerId, (chat) => ({
-      ...chat,
-      entries: [
-        ...chat.entries,
-        {
-          kind: 'message',
-          id: crypto.randomUUID(),
-          role: 'user',
-          text: message,
-          reasoning: '',
-          streaming: false
+      try {
+        const sessionId = await ensureSession(workerId, harness, cwd, model, effort)
+        await window.api.agent.send(sessionId, { text: message })
+      } catch (error) {
+        if (!forgottenWorkers.current.has(workerId)) {
+          updateChat(workerId, (chat) => ({ ...chat, status: 'failed' }))
+          pushNotice(workerId, 'error', errorMessage(error))
         }
-      ]
-    }))
-
-    try {
-      const sessionId = await ensureSession(workerId, harness, cwd, model, effort)
-      await window.api.agent.send(sessionId, { text: message })
-    } catch (error) {
-      updateChat(workerId, (chat) => ({ ...chat, status: 'failed' }))
-      pushNotice(workerId, 'error', errorMessage(error))
-    }
-  }
+      }
+    },
+    [ensureSession, pushNotice, updateChat]
+  )
 
   const setOptions = async (workerId: string, options: WorkerAgentOptions): Promise<boolean> => {
     const pending = pendingStarts.current.get(workerId)
@@ -282,6 +399,7 @@ export function useAgentChat(): AgentChatController {
     terminalWorkers.current.delete(workerId)
     workerSessions.current.delete(workerId)
     pendingStarts.current.delete(workerId)
+    resumeIds.current.delete(workerId)
 
     if (sessionId) {
       sessionWorkers.current.delete(sessionId)
@@ -324,12 +442,14 @@ export function useAgentChat(): AgentChatController {
           terminalWorkers.current.add(workerId)
           workerSessions.current.delete(workerId)
           sessionWorkers.current.delete(event.sessionId)
+          resumeIds.current.delete(workerId)
           updateChat(workerId, (chat) => ({
             ...chat,
             status: payload.reason === 'failed' ? 'failed' : 'ended',
             entries: finishStreaming(chat.entries),
             requests: [],
-            ended: true
+            ended: true,
+            linked: false
           }))
 
           if (payload.message) {
@@ -511,6 +631,7 @@ export function useAgentChat(): AgentChatController {
 
   return {
     chats,
+    importSession,
     send,
     setOptions,
     cancel,
@@ -543,6 +664,51 @@ function finishStreaming(entries: ChatEntry[]): ChatEntry[] {
   )
 }
 
+function chatEntriesFromHistory(history: ShumiHistoryEntry[]): ChatEntry[] {
+  const entries: ChatEntry[] = []
+
+  for (const historyEntry of history) {
+    if (historyEntry.type === 'tool') {
+      entries.push({
+        kind: 'tool',
+        id: historyEntry.id,
+        name: historyEntry.name,
+        input: historyEntry.input,
+        output: historyEntry.output,
+        status: historyEntry.status
+      })
+      continue
+    }
+
+    const content = messageContent(historyEntry.content)
+
+    if (!content.text && !content.reasoning) {
+      continue
+    }
+
+    entries.push({
+      kind: 'message',
+      id: historyEntry.id,
+      role: historyEntry.role,
+      text: content.text,
+      reasoning: content.reasoning,
+      streaming: false
+    })
+  }
+
+  return entries
+}
+
+function mergeHistoryEntries(current: ChatEntry[], history: ChatEntry[]): ChatEntry[] {
+  if (history.length === 0) {
+    return current
+  }
+
+  const existing = new Set(current.map((entry) => `${entry.kind}:${entry.id}`))
+
+  return [...history.filter((entry) => !existing.has(`${entry.kind}:${entry.id}`)), ...current]
+}
+
 function messageContent(content: ShumiMessageContent[]): { text: string; reasoning: string } {
   let text = ''
   let reasoning = ''
@@ -563,7 +729,8 @@ function messageContent(content: ShumiMessageContent[]): { text: string; reasoni
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw.replace(/^Error invoking remote method '[^']+':\s*(?:[A-Za-z]+Error:\s*)?/, '')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

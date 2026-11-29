@@ -62,10 +62,6 @@ function AddWorkerPopover({
     }
   }, [open])
 
-  const selectHarness = (harness: HarnessInfo): void => {
-    setSelectedHarness(harness.id)
-  }
-
   const submit = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
 
@@ -113,7 +109,7 @@ function AddWorkerPopover({
         >
           <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div className="min-w-0">
-              <p className="truncate text-13 font-medium">
+              <p className="truncate text-sm font-medium">
                 {t('worker.createIn', { workspace: workspaceName })}
               </p>
             </div>
@@ -131,14 +127,14 @@ function AddWorkerPopover({
           <form className="space-y-3 p-3" onSubmit={submit}>
             <div className="space-y-2">
               {isDetecting && (
-                <div className="flex h-16 items-center justify-center gap-2 rounded-lg border border-border text-12 text-muted-foreground">
+                <div className="flex h-16 items-center justify-center gap-2 rounded-lg border border-border text-xs text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} />
                   <span>{t('worker.detecting')}</span>
                 </div>
               )}
 
               {!isDetecting && detectionError && (
-                <div className="flex h-16 items-center justify-center rounded-lg border border-border text-12 text-danger">
+                <div className="flex h-16 items-center justify-center rounded-lg border border-border text-xs text-danger">
                   {t('worker.detectionError')}
                 </div>
               )}
@@ -161,20 +157,20 @@ function AddWorkerPopover({
                           ? 'border-ring/70 bg-accent/60'
                           : 'border-border hover:bg-accent/40'
                       )}
-                      onClick={() => selectHarness(harness)}
+                      onClick={() => setSelectedHarness(harness.id)}
                     >
                       <HarnessIcon.Avatar size={24} shape="square" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
-                          <span className="text-13 font-medium">{harness.name}</span>
+                          <span className="text-sm font-medium">{harness.name}</span>
                           {!harness.installed && (
-                            <span className="text-10 text-muted-foreground">
+                            <span className="text-xs text-muted-foreground">
                               {t('harness.status.notInstalled')}
                             </span>
                           )}
                         </span>
                         {harness.installed && harness.version && (
-                          <span className="mt-0.5 block text-10 text-muted-foreground">
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
                             {t('harness.version', { version: harness.version })}
                           </span>
                         )}
@@ -196,7 +192,7 @@ function AddWorkerPopover({
               {!isDetecting &&
                 !detectionError &&
                 !harnesses.some((harness) => harness.installed) && (
-                  <p className="rounded-lg border border-border px-3 py-2 text-12 text-muted-foreground">
+                  <p className="rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
                     {t('worker.noHarness')}
                   </p>
                 )}
@@ -206,14 +202,14 @@ function AddWorkerPopover({
               <Popover.Close asChild>
                 <button
                   type="button"
-                  className="h-8 rounded-lg px-3 text-13 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="h-8 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   {t('common.cancel')}
                 </button>
               </Popover.Close>
               <button
                 type="submit"
-                className="h-8 rounded-lg bg-primary px-3 text-13 font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-40"
+                className="h-8 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-40"
                 disabled={!selectedHarness}
               >
                 {t('worker.create')}

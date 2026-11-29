@@ -34,6 +34,16 @@ const api: ShumiPreloadApi = {
   },
   agent: {
     start: (input) => ipcRenderer.invoke('agent:start', input),
+    resume: (input) => ipcRenderer.invoke('agent:resume', input),
+    listSessions: (input) => ipcRenderer.invoke('agent:list-sessions', input),
+    onSessionsUpdated: (callback): (() => void) => {
+      const listener = (_event: IpcRendererEvent, event: Parameters<typeof callback>[0]): void => {
+        callback(event)
+      }
+
+      ipcRenderer.on('agent:sessions-updated', listener)
+      return () => ipcRenderer.removeListener('agent:sessions-updated', listener)
+    },
     send: (sessionId, input) => ipcRenderer.invoke('agent:send', sessionId, input),
     cancel: (sessionId) => ipcRenderer.invoke('agent:cancel', sessionId),
     respond: (sessionId, requestId, response) =>

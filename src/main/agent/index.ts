@@ -1,5 +1,8 @@
 export { createShumiAgentService, type ShumiAgentService } from './service'
 export type {
+  AgentSessionSummary,
+  ListAgentSessionsInput,
+  ResumeAgentSessionInput,
   ShumiAgentApi,
   StartAgentSessionInput,
   StartAgentSessionResult
@@ -7,6 +10,7 @@ export type {
 export type {
   ShumiEvent,
   ShumiEventPayload,
+  ShumiHistoryEntry,
   ShumiInput,
   ShumiPromptAnswer,
   ShumiPromptOption,
