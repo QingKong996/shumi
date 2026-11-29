@@ -1,4 +1,6 @@
 import './assets/main.css'
+import 'streamdown/styles.css'
+import 'katex/dist/katex.min.css'
 import './i18n'
 
 import { StrictMode } from 'react'

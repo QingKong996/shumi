@@ -1,18 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronRight, Folder, Loader2, RotateCcw, Wrench } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Folder, Loader2, Lock, RotateCcw, Wrench } from 'lucide-react'
+import { Collapsible } from 'radix-ui'
 import { useTranslation } from 'react-i18next'
 
 import type { ShumiPromptResponse } from '../../../shared/agent/events'
 import type {
   AgentChatController,
-  ChatEntry,
   ChatMessageEntry,
   ChatToolEntry,
   WorkerChat
 } from '@/hooks/use-agent-chat'
+import {
+  buildChatRenderBlocks,
+  type ChatRenderBlock,
+  type NonTextChatItem
+} from '@/lib/chat-groups'
 import type { ProjectItem, WorkerItem, WorkspaceItem } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 import ChatComposer from './chat-composer'
+import { Markdown } from './markdown'
 import PromptRequestCard from './prompt-request-card'
 
 type WorkspacePageProps = {
@@ -53,6 +59,7 @@ function WorkspacePage({
     count: INITIAL_VISIBLE_ENTRIES
   })
   const [isUpdatingOptions, setIsUpdatingOptions] = useState(false)
+  const [retryingOccupiedWorkerId, setRetryingOccupiedWorkerId] = useState<string | null>(null)
 
   const activeWorkerId = activeWorker?.id ?? null
   const chat = activeWorker ? (agentChat.chats[activeWorker.id] ?? EMPTY_CHAT) : EMPTY_CHAT
@@ -61,6 +68,15 @@ function WorkspacePage({
   const isBusy = chat.status === 'starting' || chat.status === 'stopping' || isLoadingHistory
   const isEnded = chat.ended
   const hasImportError = Boolean(chat.importError && !chat.linked)
+  const isSessionOccupied = Boolean(hasImportError && isActiveWriterError(chat.importError))
+  const isRetryingOccupied = Boolean(
+    activeWorkerId &&
+    retryingOccupiedWorkerId === activeWorkerId &&
+    isBusy &&
+    !chat.linked &&
+    !isEnded
+  )
+  const showOccupiedComposer = isSessionOccupied || isRetryingOccupied
   const isSessionUnlinked = Boolean(
     (activeWorker?.imported || activeWorker?.sourceSessionId) &&
     !chat.linked &&
@@ -80,10 +96,14 @@ function WorkspacePage({
     activeWorker?.sourceSessionId && project && !isBusy && !isEnded && !chat.linked
   )
 
+  const renderBlocks = useMemo(
+    () => buildChatRenderBlocks(chat.entries, chat.status),
+    [chat.entries, chat.status]
+  )
   const visibleCount =
     visibleState.workerId === activeWorkerId ? visibleState.count : INITIAL_VISIBLE_ENTRIES
-  const hiddenCount = Math.max(0, chat.entries.length - visibleCount)
-  const visibleEntries = hiddenCount > 0 ? chat.entries.slice(hiddenCount) : chat.entries
+  const hiddenCount = Math.max(0, renderBlocks.length - visibleCount)
+  const visibleBlocks = hiddenCount > 0 ? renderBlocks.slice(hiddenCount) : renderBlocks
   const lastEntry = chat.entries.at(-1)
   const lastEntryKey = lastEntry
     ? `${activeWorkerId ?? ''}:${lastEntry.kind}:${lastEntry.id}:${lastEntry.kind === 'message' ? `${lastEntry.text.length}:${lastEntry.reasoning.length}` : lastEntry.kind === 'tool' ? `${lastEntry.status}:${lastEntry.output.length}` : lastEntry.text.length}`
@@ -107,7 +127,7 @@ function WorkspacePage({
       lastScrollKeyRef.current = lastEntryKey
       container.scrollTop = container.scrollHeight
     }
-  }, [lastEntryKey, visibleEntries.length])
+  }, [lastEntryKey, visibleBlocks.length])
 
   useEffect(() => {
     const container = messagesRef.current
@@ -143,6 +163,7 @@ function WorkspacePage({
       return
     }
 
+    setRetryingOccupiedWorkerId(isSessionOccupied ? activeWorker.id : null)
     void agentChat.importSession(
       activeWorker.id,
       activeWorker.harness,
@@ -213,7 +234,10 @@ function WorkspacePage({
                 </div>
               )}
 
-              {!isLoadingHistory && hasImportError && chat.entries.length === 0 && (
+              {!isLoadingHistory &&
+                hasImportError &&
+                !isSessionOccupied &&
+                chat.entries.length === 0 && (
                 <div className="flex flex-col items-center gap-3 py-24 text-center">
                   <p className="max-w-xl text-sm text-danger">
                     {formatImportError(chat.importError, t)}
@@ -253,31 +277,34 @@ function WorkspacePage({
 
               {hiddenCount > 0 && <div ref={topSentinelRef} className="h-1 shrink-0" />}
 
-              {visibleEntries.map((entry) => (
-                <ChatEntryView key={`${entry.kind}:${entry.id}`} entry={entry} />
+              {visibleBlocks.map((block) => (
+                <ChatRenderBlockView key={block.key} block={block} />
               ))}
             </div>
           </div>
 
           <div className="shrink-0 px-5 pb-4">
             <div className="mx-auto w-full max-w-[660px] space-y-2">
-              {!isLoadingHistory && hasImportError && chat.entries.length > 0 && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5">
-                  <p className="min-w-0 flex-1 text-xs text-danger">
-                    {formatImportError(chat.importError, t)}
-                  </p>
-                  {canRetryImport && (
-                    <button
-                      type="button"
-                      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      onClick={retryImport}
-                    >
-                      <RotateCcw className="size-3 shrink-0" strokeWidth={1.75} />
-                      <span>{t('chat.retry')}</span>
-                    </button>
-                  )}
-                </div>
-              )}
+              {!isLoadingHistory &&
+                hasImportError &&
+                !isSessionOccupied &&
+                chat.entries.length > 0 && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5">
+                    <p className="min-w-0 flex-1 text-xs text-danger">
+                      {formatImportError(chat.importError, t)}
+                    </p>
+                    {canRetryImport && (
+                      <button
+                        type="button"
+                        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        onClick={retryImport}
+                      >
+                        <RotateCcw className="size-3 shrink-0" strokeWidth={1.75} />
+                        <span>{t('chat.retry')}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
               {pendingRequest && (
                 <PromptRequestCard
@@ -288,27 +315,35 @@ function WorkspacePage({
                 />
               )}
 
-              <ChatComposer
-                key={activeWorker.id}
-                harness={activeWorker.harness}
-                model={activeWorker.model}
-                effort={activeWorker.effort}
-                placeholder={t(
-                  isEnded
-                    ? 'chat.sessionEnded'
-                    : hasImportError
-                      ? 'chat.importFailed'
-                      : isComposerDisabled
-                        ? 'chat.sessionNotLinked'
-                        : 'chat.placeholder'
-                )}
-                disabled={isComposerDisabled}
-                sendLocked={isSendLocked}
-                running={chat.status === 'running'}
-                onOptionsChange={handleOptionsChange}
-                onSend={sendMessage}
-                onStop={() => void agentChat.cancel(activeWorker.id)}
-              />
+              {showOccupiedComposer ? (
+                <OccupiedSessionBar
+                  canRetry={canRetryImport}
+                  retrying={isRetryingOccupied}
+                  onRetry={retryImport}
+                />
+              ) : (
+                <ChatComposer
+                  key={activeWorker.id}
+                  harness={activeWorker.harness}
+                  model={activeWorker.model}
+                  effort={activeWorker.effort}
+                  placeholder={t(
+                    isEnded
+                      ? 'chat.sessionEnded'
+                      : hasImportError
+                        ? 'chat.importFailed'
+                        : isComposerDisabled
+                          ? 'chat.sessionNotLinked'
+                          : 'chat.placeholder'
+                  )}
+                  disabled={isComposerDisabled}
+                  sendLocked={isSendLocked}
+                  running={chat.status === 'running'}
+                  onOptionsChange={handleOptionsChange}
+                  onSend={sendMessage}
+                  onStop={() => void agentChat.cancel(activeWorker.id)}
+                />
+              )}
             </div>
           </div>
         </>
@@ -324,8 +359,10 @@ function WorkspacePage({
   )
 }
 
-function ChatEntryView({ entry }: { entry: ChatEntry }): React.JSX.Element {
-  if (entry.kind === 'notice') {
+function ChatRenderBlockView({ block }: { block: ChatRenderBlock }): React.JSX.Element {
+  if (block.kind === 'notice') {
+    const { entry } = block
+
     return (
       <div className="flex justify-center">
         <p
@@ -344,16 +381,74 @@ function ChatEntryView({ entry }: { entry: ChatEntry }): React.JSX.Element {
     )
   }
 
-  if (entry.kind === 'tool') {
-    return <ToolEntry entry={entry} />
+  if (block.kind === 'tool') {
+    return <ToolEntry entry={block.entry} />
   }
 
-  return <MessageEntry entry={entry} />
+  if (block.kind === 'non-text-group') {
+    return <NonTextGroupEntry items={block.items} active={block.active} />
+  }
+
+  return <MessageEntry entry={block.entry} />
+}
+
+function NonTextGroupEntry({
+  items,
+  active
+}: {
+  items: NonTextChatItem[]
+  active: boolean
+}): React.JSX.Element {
+  const { t } = useTranslation()
+  const [manualOpen, setManualOpen] = useState<boolean | null>(null)
+  const open = manualOpen ?? active
+  const status = nonTextGroupStatus(items, active)
+
+  return (
+    <Collapsible.Root open={open} onOpenChange={setManualOpen} className="-mx-2">
+      <Collapsible.Trigger
+        type="button"
+        className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <ChevronRight
+          className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')}
+          strokeWidth={1.75}
+        />
+        <span className="min-w-0 flex-1 truncate">
+          {t('chat.processSteps', { count: items.length })}
+        </span>
+        {status && (
+          <span
+            className={cn(
+              'text-xs',
+              status === 'failed'
+                ? 'text-danger'
+                : status === 'running'
+                  ? 'text-warning'
+                  : 'text-muted-foreground'
+            )}
+          >
+            {t(toolStatusLabelKey(status))}
+          </span>
+        )}
+      </Collapsible.Trigger>
+
+      <Collapsible.Content className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
+        <div className="ml-4 mt-1 flex flex-col gap-1 border-l border-border py-1 pl-2">
+          {items.map((item) =>
+            item.kind === 'tool' ? (
+              <ToolEntry key={item.key} entry={item.entry} nested />
+            ) : (
+              <ReasoningEntry key={item.key} reasoning={item.entry.reasoning} nested />
+            )
+          )}
+        </div>
+      </Collapsible.Content>
+    </Collapsible.Root>
+  )
 }
 
 function MessageEntry({ entry }: { entry: ChatMessageEntry }): React.JSX.Element {
-  const { t } = useTranslation()
-
   if (entry.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -366,37 +461,68 @@ function MessageEntry({ entry }: { entry: ChatMessageEntry }): React.JSX.Element
 
   return (
     <div className="min-w-0">
-      {entry.reasoning && (
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center gap-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
-            <ChevronRight
-              className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
-              strokeWidth={1.75}
-            />
-            <span>{t('chat.reasoningProcess')}</span>
-          </summary>
-          <p className="mb-2 ml-4 mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
-            {entry.reasoning}
-          </p>
-        </details>
-      )}
+      {entry.reasoning && <ReasoningEntry reasoning={entry.reasoning} />}
 
-      <div className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
-        {entry.text}
-        {entry.streaming && (
-          <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/60 align-middle" />
-        )}
-      </div>
+      {entry.text ? (
+        <Markdown text={entry.text} streaming={entry.streaming} />
+      ) : (
+        entry.streaming && (
+          <div className="text-sm leading-7 text-foreground">
+            <span className="inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/60 align-middle" />
+          </div>
+        )
+      )}
     </div>
   )
 }
 
-function ToolEntry({ entry }: { entry: ChatToolEntry }): React.JSX.Element {
+function ReasoningEntry({
+  reasoning,
+  nested = false
+}: {
+  reasoning: string
+  nested?: boolean
+}): React.JSX.Element {
+  const { t } = useTranslation()
+
+  return (
+    <details className="group">
+      <summary
+        className={cn(
+          'flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground',
+          nested ? 'rounded-md px-2 py-1 hover:bg-accent/40' : 'py-0.5'
+        )}
+      >
+        <ChevronRight
+          className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
+          strokeWidth={1.75}
+        />
+        <span>{t('chat.reasoningProcess')}</span>
+      </summary>
+      <p
+        className={cn(
+          'whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground',
+          nested ? 'mb-1 ml-6 mt-1' : 'mb-2 ml-4 mt-1'
+        )}
+      >
+        {reasoning}
+      </p>
+    </details>
+  )
+}
+
+function ToolEntry({
+  entry,
+  nested = false
+}: {
+  entry: ChatToolEntry
+  nested?: boolean
+}): React.JSX.Element {
   const { t } = useTranslation()
   const hasDetails = entry.input !== null || entry.output.length > 0
 
   return (
-    <details className="group -mx-2">
+    <details className={cn('group', !nested && '-mx-2')}>
       <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground">
         <ChevronRight
           className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
@@ -446,6 +572,29 @@ function ToolEntry({ entry }: { entry: ChatToolEntry }): React.JSX.Element {
   )
 }
 
+function nonTextGroupStatus(
+  items: NonTextChatItem[],
+  active: boolean
+): Exclude<ChatToolEntry['status'], 'completed'> | null {
+  const hasRunningItem = items.some((item) =>
+    item.kind === 'tool' ? item.entry.status === 'running' : item.entry.streaming
+  )
+
+  if (active || hasRunningItem) {
+    return 'running'
+  }
+
+  if (items.some((item) => item.kind === 'tool' && item.entry.status === 'failed')) {
+    return 'failed'
+  }
+
+  if (items.some((item) => item.kind === 'tool' && item.entry.status === 'cancelled')) {
+    return 'cancelled'
+  }
+
+  return null
+}
+
 type ToolStatusLabelKey =
   | 'chat.toolStatus.running'
   | 'chat.toolStatus.completed'
@@ -475,12 +624,64 @@ type ImportErrorKey =
   | 'chat.importErrors.timeout'
   | 'chat.importErrors.cliNotFound'
 
+function OccupiedSessionBar({
+  canRetry,
+  retrying,
+  onRetry
+}: {
+  canRetry: boolean
+  retrying: boolean
+  onRetry: () => void
+}): React.JSX.Element {
+  const { t } = useTranslation()
+
+  return (
+    <div className="mx-auto flex w-full max-w-[660px] items-center gap-3.5 rounded-2xl border border-border-strong bg-composer px-4 py-3.5 shadow-composer dark:shadow-none">
+      <Lock
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+        strokeWidth={1.75}
+      />
+
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium leading-5 text-foreground">
+          {t('chat.occupied.title')}
+        </p>
+        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+          {t('chat.occupied.description')}
+        </p>
+      </div>
+
+      {(canRetry || retrying) && (
+        <>
+          <div className="h-5 w-px shrink-0 bg-border" />
+          <button
+            type="button"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            disabled={!canRetry || retrying}
+            onClick={onRetry}
+          >
+            {retrying && (
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" strokeWidth={2} />
+            )}
+            <span>{t('chat.retry')}</span>
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function isActiveWriterError(error: string | null): boolean {
+  return Boolean(error && /already has an active writer/i.test(error))
+}
+
 function formatImportError(error: string | null, t: (key: ImportErrorKey) => string): string {
   if (!error) {
     return t('chat.importFailed')
   }
 
-  if (/already has an active writer/i.test(error)) {
+  if (isActiveWriterError(error)) {
     return t('chat.importErrors.activeWriter')
   }
 

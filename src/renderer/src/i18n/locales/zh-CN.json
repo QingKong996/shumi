@@ -62,6 +62,10 @@
       "cliNotFound": "未找到对应的 Harness 可执行文件"
     },
     "retry": "重试",
+    "occupied": {
+      "title": "该会话正在其他应用中打开",
+      "description": "在其他应用中关闭后即可在此继续。"
+    },
     "sessionNotLinked": "会话未连接，请重新导入",
     "placeholder": "输入问题...",
     "sessionEnded": "会话已结束，请新建 Worker",
@@ -83,6 +87,7 @@
     "stop": "停止生成",
     "submit": "提交",
     "reasoningProcess": "思考过程",
+    "processSteps": "{{count}} 个步骤",
     "answerPlaceholder": "输入回答",
     "toolInput": "输入",
     "toolOutput": "输出",
@@ -145,5 +150,32 @@
   },
   "model": {
     "placeholder": "选择模型"
+  },
+  "markdown": {
+    "footnoteLabel": "脚注",
+    "footnoteBackLabel": "返回正文",
+    "close": "关闭",
+    "copied": "已复制",
+    "copyCode": "复制代码",
+    "copyLink": "复制链接",
+    "copyTable": "复制表格",
+    "copyTableAsCsv": "复制为 CSV",
+    "copyTableAsMarkdown": "复制为 Markdown",
+    "copyTableAsTsv": "复制为 TSV",
+    "downloadFile": "下载文件",
+    "downloadImage": "下载图片",
+    "downloadTable": "下载表格",
+    "downloadTableAsCsv": "下载为 CSV",
+    "downloadTableAsMarkdown": "下载为 Markdown",
+    "exitFullscreen": "退出全屏",
+    "imageNotAvailable": "图片不可用",
+    "openLink": "打开链接",
+    "resetView": "重置视图",
+    "tableFormatCsv": "CSV",
+    "tableFormatMarkdown": "Markdown",
+    "tableFormatTsv": "TSV",
+    "viewFullscreen": "全屏查看",
+    "zoomIn": "放大",
+    "zoomOut": "缩小"
   }
 }
