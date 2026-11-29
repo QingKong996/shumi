@@ -77,7 +77,7 @@ function HarnessCard({
                 <p className="text-sm font-medium text-foreground">{harness.name}</p>
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-11 font-medium',
+                    'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs',
                     detectionError
                       ? 'bg-danger-solid/10 text-danger-strong'
                       : available
@@ -125,9 +125,7 @@ function HarnessCard({
         <Collapsible.Content className="relative z-10 overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
           <div className="px-4 pb-4 pt-0">
             <div className="flex items-center justify-between gap-4">
-              <span className="text-13 font-normal text-muted-foreground">
-                {t('harness.model')}
-              </span>
+              <span className="text-sm text-muted-foreground">{t('harness.model')}</span>
 
               <ModelSelector
                 ariaLabel={t('harness.selectModel', { name: harness.name })}

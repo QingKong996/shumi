@@ -132,7 +132,7 @@ function ComposerModelMenu({
           type="button"
           aria-label={triggerLabel}
           title={triggerLabel}
-          className="flex h-8 min-w-0 max-w-72 shrink items-center justify-start gap-1.5 rounded-lg px-2.5 text-13 font-normal whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+          className="flex h-8 min-w-0 max-w-72 shrink items-center justify-start gap-1.5 rounded-lg px-2.5 text-sm font-normal whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
         >
           <span className="min-w-0 truncate text-foreground">
             {selectedModel?.name ?? triggerLabel}
@@ -194,7 +194,7 @@ function ComposerModelMenu({
                       {index > 0 && (
                         <DropdownMenu.Separator className="-mx-1 my-1 h-px bg-border" />
                       )}
-                      <DropdownMenu.Label className="px-2.5 py-1.5 text-11 font-medium tracking-wide text-muted-foreground">
+                      <DropdownMenu.Label className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
                         {group.provider || t('chat.models')}
                       </DropdownMenu.Label>
                       {group.models.map((option) => {

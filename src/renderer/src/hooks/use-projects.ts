@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import type { AgentSessionSummary } from '../../../shared/agent/api'
 import type { HarnessId } from '../../../shared/harness'
 import {
   firstWorkerId,
@@ -27,11 +28,13 @@ type UseProjectsResult = {
   deleteProject: (projectId: string) => void
   deleteWorkspace: (workspaceId: string) => void
   addWorker: (workspaceId: string, harness: HarnessId) => WorkerItem | null
+  addWorkerFromSession: (workspaceId: string, session: AgentSessionSummary) => WorkerItem | null
   updateWorkerOptions: (
     workspaceId: string,
     workerId: string,
     options: { model: string; effort: string | null }
   ) => void
+  bindWorkerSession: (workerId: string, sourceSessionId: string, sourceSessionCwd: string) => void
   deleteWorker: (workspaceId: string, workerId: string) => void
 }
 
@@ -143,7 +146,44 @@ export function useProjects(): UseProjectsResult {
       name: workerName(workspace),
       harness,
       model: null,
-      effort: null
+      effort: null,
+      imported: false
+    }
+
+    setState((current) => ({
+      ...current,
+      projects: current.projects.map((project) => ({
+        ...project,
+        workspaces: project.workspaces.map((entry) =>
+          entry.id === workspaceId ? { ...entry, workers: [...entry.workers, worker] } : entry
+        )
+      })),
+      activeWorkspaceId: workspaceId,
+      activeWorkerId: worker.id
+    }))
+
+    return worker
+  }
+
+  const addWorkerFromSession = (
+    workspaceId: string,
+    session: AgentSessionSummary
+  ): WorkerItem | null => {
+    const workspace = findWorkspace(state.projects, workspaceId)
+
+    if (!workspace) {
+      return null
+    }
+
+    const worker: WorkerItem = {
+      id: crypto.randomUUID(),
+      name: workerName(workspace, session.title),
+      harness: session.harness,
+      model: session.model,
+      effort: session.effort,
+      imported: true,
+      sourceSessionId: session.id,
+      sourceSessionCwd: session.cwd
     }
 
     setState((current) => ({
@@ -205,6 +245,39 @@ export function useProjects(): UseProjectsResult {
     }))
   }
 
+  const bindWorkerSession = (
+    workerId: string,
+    sourceSessionId: string,
+    sourceSessionCwd: string
+  ): void => {
+    setState((current) => {
+      let changed = false
+      const projects = current.projects.map((project) => ({
+        ...project,
+        workspaces: project.workspaces.map((workspace) => ({
+          ...workspace,
+          workers: workspace.workers.map((worker) => {
+            if (worker.id !== workerId) {
+              return worker
+            }
+
+            if (
+              worker.sourceSessionId === sourceSessionId &&
+              worker.sourceSessionCwd === sourceSessionCwd
+            ) {
+              return worker
+            }
+
+            changed = true
+            return { ...worker, sourceSessionId, sourceSessionCwd }
+          })
+        }))
+      }))
+
+      return changed ? { ...current, projects } : current
+    })
+  }
+
   return {
     projects: state.projects,
     activeWorkspaceId: state.activeWorkspaceId,
@@ -243,7 +316,9 @@ export function useProjects(): UseProjectsResult {
     deleteProject,
     deleteWorkspace,
     addWorker,
+    addWorkerFromSession,
     updateWorkerOptions,
+    bindWorkerSession,
     deleteWorker
   }
 }

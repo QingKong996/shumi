@@ -6,10 +6,15 @@ import { PiHarnessAdapter } from './adapters/pi'
 import type { HarnessAdapter, HarnessAdapterContext } from './harness-adapter'
 import { spawnJsonlRpcProcess } from './jsonl-rpc'
 
+export type HarnessLaunchOptions = {
+  resumeId?: string
+}
+
 export async function createHarnessAdapter(
   harness: HarnessId,
   cwd: string,
-  context: HarnessAdapterContext
+  context: HarnessAdapterContext,
+  options: HarnessLaunchOptions = {}
 ): Promise<HarnessAdapter> {
   const definition = HARNESS_DEFINITIONS.find((entry) => entry.id === harness)
 
@@ -28,7 +33,10 @@ export async function createHarnessAdapter(
 
   const transport = spawnJsonlRpcProcess({
     executable: resolution.executable,
-    args: harness === 'pi' ? ['--mode', 'rpc'] : ['app-server'],
+    args:
+      harness === 'pi'
+        ? ['--mode', 'rpc', ...(options.resumeId ? ['--session', options.resumeId] : [])]
+        : ['app-server'],
     cwd,
     env: { ...process.env }
   })

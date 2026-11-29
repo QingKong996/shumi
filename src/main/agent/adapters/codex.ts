@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import type {
   ShumiEventPayload,
+  ShumiHistoryEntry,
   ShumiInput,
   ShumiMessageContent,
   ShumiMessageRole,
@@ -10,7 +11,12 @@ import type {
   ShumiPromptResponse,
   ShumiSessionOptions
 } from '../../../shared/agent/events'
-import type { HarnessAdapter, HarnessAdapterContext, HarnessStartOptions } from '../harness-adapter'
+import type {
+  HarnessAdapter,
+  HarnessAdapterContext,
+  HarnessSessionStart,
+  HarnessStartOptions
+} from '../harness-adapter'
 import {
   JsonlRpcRequestError,
   JsonlRpcRequester,
@@ -60,7 +66,7 @@ const MCP_APPROVAL_LABELS: Record<string, string> = {
   cancel: 'Deny'
 }
 
-const CODEX_CODEC: JsonlRpcCodec = {
+export const CODEX_CODEC: JsonlRpcCodec = {
   encodeRequest(id, method, params) {
     const numericId = Number(id)
 
@@ -87,6 +93,32 @@ const CODEX_CODEC: JsonlRpcCodec = {
 
     return 'result' in record ? { id: record.id, result: record.result } : null
   }
+}
+
+export async function initializeCodexAppServer(
+  requester: JsonlRpcRequester,
+  transport: JsonlRpcTransport
+): Promise<void> {
+  await requester.request(
+    'initialize',
+    {
+      clientInfo: {
+        name: 'shumi_desktop',
+        title: 'Shumi',
+        version: '1.0.0'
+      },
+      capabilities: {
+        experimentalApi: true,
+        requestAttestation: false,
+        mcpServerOpenaiFormElicitation: false,
+        extensions: {
+          'openai/standard-form-input': {}
+        }
+      }
+    },
+    { timeoutMs: 15_000 }
+  )
+  transport.send({ method: 'initialized' })
 }
 
 export class CodexHarnessAdapter implements HarnessAdapter {
@@ -116,36 +148,23 @@ export class CodexHarnessAdapter implements HarnessAdapter {
     transport.onClose((error) => this.handleClose(error))
   }
 
-  async start(options: HarnessStartOptions): Promise<void> {
+  async start(options: HarnessStartOptions): Promise<HarnessSessionStart> {
     try {
-      await this.requester.request(
-        'initialize',
-        {
-          clientInfo: {
-            name: 'shumi_desktop',
-            title: 'Shumi',
-            version: '1.0.0'
-          },
-          capabilities: {
-            experimentalApi: true,
-            requestAttestation: false,
-            mcpServerOpenaiFormElicitation: false,
-            extensions: {
-              'openai/standard-form-input': {}
-            }
-          }
-        },
-        { timeoutMs: 15_000 }
-      )
-      this.transport.send({ method: 'initialized' })
+      await initializeCodexAppServer(this.requester, this.transport)
 
       const opened = await this.requester.request(
-        'thread/start',
-        {
-          cwd: options.cwd,
-          threadSource: 'user',
-          ...(options.model ? { model: options.model } : {})
-        },
+        options.resumeId ? 'thread/resume' : 'thread/start',
+        options.resumeId
+          ? {
+              threadId: options.resumeId,
+              cwd: options.cwd,
+              ...(options.model ? { model: options.model } : {})
+            }
+          : {
+              cwd: options.cwd,
+              threadSource: 'user',
+              ...(options.model ? { model: options.model } : {})
+            },
         { timeoutMs: 30_000 }
       )
       const result = readRecord(opened)
@@ -166,13 +185,21 @@ export class CodexHarnessAdapter implements HarnessAdapter {
         null
       this.ready = true
 
+      if (options.resumeId) {
+        this.activeTurnId = readActiveTurnId(thread)
+      }
+
+      const history = options.resumeId ? historyFromThread(thread) : []
+      const status = options.resumeId && codexThreadIsActive(thread) ? 'running' : 'idle'
+
       this.emit({
         type: 'session.started',
         harness: 'codex',
         model: this.model,
         effort: this.effort
       })
-      this.emit({ type: 'session.status', status: 'idle' })
+      this.emit({ type: 'session.status', status })
+      return { nativeSessionId: this.threadId, history, status }
     } catch (error) {
       this.stopping = true
       await this.transport.close().catch(() => undefined)
@@ -1397,6 +1424,98 @@ function codexTurnStatus(value: string | null): CodexTurnStatus {
   }
 
   return 'completed'
+}
+
+function codexThreadIsActive(thread: JsonlRecord): boolean {
+  const status = readRecord(thread.status)
+  return readString(status.type) === 'active'
+}
+
+function readActiveTurnId(thread: JsonlRecord): string | null {
+  const turns = Array.isArray(thread.turns) ? thread.turns : []
+
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = readRecord(turns[index])
+
+    if (readString(turn.status) === 'inProgress') {
+      return readString(turn.id)
+    }
+  }
+
+  return null
+}
+
+function historyFromThread(thread: JsonlRecord): ShumiHistoryEntry[] {
+  const entries: ShumiHistoryEntry[] = []
+  const turns = Array.isArray(thread.turns) ? thread.turns : []
+
+  for (const turnValue of turns) {
+    const turn = readRecord(turnValue)
+    const timestamp = secondsToMilliseconds(readNumber(turn.startedAt))
+    const items = Array.isArray(turn.items) ? turn.items : []
+
+    for (const itemValue of items) {
+      const item = readRecord(itemValue)
+      const itemId = readString(item.id)
+
+      if (!itemId) {
+        continue
+      }
+
+      const type = readString(item.type) ?? 'unknown'
+      const role = codexMessageRole(type)
+
+      if (role) {
+        const text = extractItemText(item, type)
+
+        if (!text) {
+          continue
+        }
+
+        entries.push({
+          type: 'message',
+          id: itemId,
+          role,
+          content: [
+            {
+              type: type === 'reasoning' ? 'reasoning' : 'text',
+              text
+            }
+          ],
+          ...(timestamp === undefined ? {} : { timestamp })
+        })
+        continue
+      }
+
+      entries.push({
+        type: 'tool',
+        id: itemId,
+        name: codexToolName(item),
+        input: codexToolInput(item),
+        output: extractToolOutput(item) ?? '',
+        status: codexHistoryToolStatus(item),
+        ...(timestamp === undefined ? {} : { timestamp })
+      })
+    }
+  }
+
+  return entries
+}
+
+function codexHistoryToolStatus(
+  item: JsonlRecord
+): 'running' | 'completed' | 'failed' | 'cancelled' {
+  const status = readString(item.status)
+
+  if (status === 'inProgress' || status === 'pending') {
+    return 'running'
+  }
+
+  return codexToolStatus(item)
+}
+
+function secondsToMilliseconds(value: number | undefined): number | undefined {
+  return value === undefined ? undefined : value * 1000
 }
 
 function readThreadId(value: unknown): string | null {

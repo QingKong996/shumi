@@ -3,6 +3,7 @@ import { extname } from 'node:path'
 
 import type {
   ShumiEventPayload,
+  ShumiHistoryEntry,
   ShumiInput,
   ShumiInputImage,
   ShumiMessageContent,
@@ -11,7 +12,12 @@ import type {
   ShumiPromptResponse,
   ShumiSessionOptions
 } from '../../../shared/agent/events'
-import type { HarnessAdapter, HarnessAdapterContext, HarnessStartOptions } from '../harness-adapter'
+import type {
+  HarnessAdapter,
+  HarnessAdapterContext,
+  HarnessSessionStart,
+  HarnessStartOptions
+} from '../harness-adapter'
 import {
   JsonlRpcRequester,
   type JsonlRpcCodec,
@@ -23,6 +29,7 @@ type PiState = {
   model: { provider: string; id: string } | null
   effort: string | null
   isStreaming: boolean
+  sessionId: string | null
 }
 
 type PiDialog =
@@ -98,7 +105,12 @@ const PI_CODEC: JsonlRpcCodec = {
 export class PiHarnessAdapter implements HarnessAdapter {
   private readonly requester: JsonlRpcRequester
   private readonly dialogs = new Map<string, PiDialog>()
-  private state: PiState = { model: null, effort: null, isStreaming: false }
+  private state: PiState = {
+    model: null,
+    effort: null,
+    isStreaming: false,
+    sessionId: null
+  }
   private activeTurnId: string | null = null
   private turnOrdinal = 0
   private messageOrdinal = 0
@@ -118,24 +130,35 @@ export class PiHarnessAdapter implements HarnessAdapter {
     transport.onClose((error) => this.handleClose(error))
   }
 
-  async start(options: HarnessStartOptions): Promise<void> {
-    this.state = parsePiState(await this.readState())
+  async start(options: HarnessStartOptions): Promise<HarnessSessionStart> {
+    try {
+      this.state = parsePiState(await this.readState())
 
-    if (options.model) {
-      await this.applyModel(options.model)
+      if (options.model) {
+        await this.applyModel(options.model)
+      }
+
+      if (options.effort) {
+        await this.applyEffort(options.effort)
+      }
+
+      const history = options.resumeId ? await this.readHistory() : []
+
+      this.emit({
+        type: 'session.started',
+        harness: 'pi',
+        model: this.modelValue(),
+        effort: this.state.effort
+      })
+      const status = this.state.isStreaming ? 'running' : 'idle'
+
+      this.emit({ type: 'session.status', status })
+      return { nativeSessionId: this.state.sessionId, history, status }
+    } catch (error) {
+      this.stopping = true
+      await this.transport.close().catch(() => undefined)
+      throw error
     }
-
-    if (options.effort) {
-      await this.applyEffort(options.effort)
-    }
-
-    this.emit({
-      type: 'session.started',
-      harness: 'pi',
-      model: this.modelValue(),
-      effort: this.state.effort
-    })
-    this.emit({ type: 'session.status', status: 'idle' })
   }
 
   async send(input: ShumiInput): Promise<void> {
@@ -210,6 +233,16 @@ export class PiHarnessAdapter implements HarnessAdapter {
 
   private readState(): Promise<unknown> {
     return this.requester.request('get_state', {}, { timeoutMs: null })
+  }
+
+  private async readHistory(): Promise<ShumiHistoryEntry[]> {
+    const result = await this.requester.request(
+      'get_messages',
+      {},
+      { timeoutMs: PI_REQUEST_TIMEOUT_MS }
+    )
+
+    return piHistoryEntries(readRecord(result).messages)
   }
 
   private async applyModel(model: string): Promise<void> {
@@ -560,7 +593,8 @@ function parsePiState(value: unknown): PiState {
   return {
     model: provider && id ? { provider, id } : null,
     effort: readString(record.thinkingLevel),
-    isStreaming: record.isStreaming === true
+    isStreaming: record.isStreaming === true,
+    sessionId: readString(record.sessionFile) ?? readString(record.sessionId)
   }
 }
 
@@ -706,6 +740,186 @@ function piMessageContent(message: JsonlRecord | null): ShumiMessageContent[] {
   return content
 }
 
+type PiToolHistoryEntry = Extract<ShumiHistoryEntry, { type: 'tool' }>
+
+function piHistoryEntries(value: unknown): ShumiHistoryEntry[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const entries: ShumiHistoryEntry[] = []
+  const tools = new Map<string, PiToolHistoryEntry>()
+
+  for (let index = 0; index < value.length; index += 1) {
+    const message = readRecord(value[index])
+    const role = readString(message.role)
+    const timestamp = readNumber(message.timestamp)
+
+    if (role === 'user') {
+      const text = piTextContent(message.content)
+
+      if (text) {
+        entries.push({
+          type: 'message',
+          id: `pi-history-message-${index}`,
+          role: 'user',
+          content: [{ type: 'text', text }],
+          ...(timestamp === undefined ? {} : { timestamp })
+        })
+      }
+      continue
+    }
+
+    if (role === 'assistant') {
+      const content = piAssistantHistoryContent(message.content)
+
+      if (content.message.length > 0) {
+        entries.push({
+          type: 'message',
+          id: `pi-history-message-${index}`,
+          role: 'assistant',
+          content: content.message,
+          ...(timestamp === undefined ? {} : { timestamp })
+        })
+      }
+
+      for (const toolCall of content.toolCalls) {
+        const entry: PiToolHistoryEntry = {
+          type: 'tool',
+          id: toolCall.id,
+          name: toolCall.name,
+          input: toolCall.input,
+          output: '',
+          status: 'completed',
+          ...(timestamp === undefined ? {} : { timestamp })
+        }
+        tools.set(toolCall.id, entry)
+        entries.push(entry)
+      }
+      continue
+    }
+
+    if (role === 'toolResult') {
+      const toolCallId = readString(message.toolCallId)
+
+      if (!toolCallId) {
+        continue
+      }
+
+      const output = piTextContent(message.content) ?? ''
+      const existing = tools.get(toolCallId)
+
+      if (existing) {
+        existing.output = output
+        existing.status = message.isError === true ? 'failed' : 'completed'
+      } else {
+        const entry: PiToolHistoryEntry = {
+          type: 'tool',
+          id: toolCallId,
+          name: readString(message.toolName) ?? 'tool',
+          input: null,
+          output,
+          status: message.isError === true ? 'failed' : 'completed',
+          ...(timestamp === undefined ? {} : { timestamp })
+        }
+        tools.set(toolCallId, entry)
+        entries.push(entry)
+      }
+      continue
+    }
+
+    if (role === 'bashExecution') {
+      const command = readString(message.command)
+
+      if (!command) {
+        continue
+      }
+
+      entries.push({
+        type: 'tool',
+        id: `pi-history-bash-${index}`,
+        name: 'shell',
+        input: { command },
+        output: readString(message.output) ?? '',
+        status:
+          message.cancelled === true
+            ? 'cancelled'
+            : typeof message.exitCode === 'number' && message.exitCode !== 0
+              ? 'failed'
+              : 'completed',
+        ...(timestamp === undefined ? {} : { timestamp })
+      })
+    }
+  }
+
+  return entries
+}
+
+function piAssistantHistoryContent(content: unknown): {
+  message: ShumiMessageContent[]
+  toolCalls: Array<{ id: string; name: string; input: unknown }>
+} {
+  if (typeof content === 'string') {
+    return {
+      message: content.length > 0 ? [{ type: 'text', text: content }] : [],
+      toolCalls: []
+    }
+  }
+
+  if (!Array.isArray(content)) {
+    return { message: [], toolCalls: [] }
+  }
+
+  const message: ShumiMessageContent[] = []
+  const toolCalls: Array<{ id: string; name: string; input: unknown }> = []
+
+  for (const blockValue of content) {
+    const block = readRecord(blockValue)
+
+    if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
+      message.push({ type: 'text', text: block.text })
+    } else if (
+      block.type === 'thinking' &&
+      typeof block.thinking === 'string' &&
+      block.thinking.length > 0
+    ) {
+      message.push({ type: 'reasoning', text: block.thinking })
+    } else if (block.type === 'toolCall') {
+      const id = readString(block.id)
+      const name = readString(block.name)
+
+      if (id && name) {
+        toolCalls.push({
+          id,
+          name,
+          input: readRecord(block.arguments)
+        })
+      }
+    }
+  }
+
+  return { message, toolCalls }
+}
+
+function piTextContent(content: unknown): string | null {
+  if (typeof content === 'string') {
+    return content.length > 0 ? content : null
+  }
+
+  if (!Array.isArray(content)) {
+    return null
+  }
+
+  const text = content
+    .flatMap((blockValue) => {
+      const block = readRecord(blockValue)
+      return block.type === 'text' && typeof block.text === 'string' ? [block.text] : []
+    })
+    .join('\n')
+
+  return text.length > 0 ? text : null
+}
+
 function piToolOutput(value: unknown): string | null {
   if (value === undefined || value === null) {
     return null
@@ -751,6 +965,10 @@ async function readPiImages(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readRecord(value: unknown): JsonlRecord {
+  return isRecord(value) ? value : {}
 }
 
 function readString(value: unknown): string | null {

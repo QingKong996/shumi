@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { detectHarnesses } from './adapter'
 import { createShumiAgentService } from './agent'
+import { attachWindowStatePersistence, loadWindowState } from './window-state'
 
 const agentService = createShumiAgentService()
 
@@ -16,10 +17,14 @@ agentService.onEvent((event) => {
 })
 
 function createWindow(): void {
-  // Create the browser window.
+  const windowState = loadWindowState()
+
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    ...(windowState.x !== undefined && windowState.y !== undefined
+      ? { x: windowState.x, y: windowState.y }
+      : {}),
+    width: windowState.width,
+    height: windowState.height,
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
@@ -29,7 +34,13 @@ function createWindow(): void {
     }
   })
 
+  attachWindowStatePersistence(mainWindow, windowState)
+
   mainWindow.on('ready-to-show', () => {
+    if (windowState.maximized) {
+      mainWindow.maximize()
+    }
+
     mainWindow.show()
   })
 
@@ -78,6 +89,18 @@ app.whenReady().then(() => {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('agent:start', (_event, input) => agentService.start(input))
+  ipcMain.handle('agent:resume', (_event, input) => agentService.resume(input))
+  ipcMain.handle('agent:list-sessions', (event, input) =>
+    agentService.listSessions(input, (sessions) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('agent:sessions-updated', {
+          requestId: input.requestId,
+          cwd: input.cwd,
+          sessions
+        })
+      }
+    })
+  )
   ipcMain.handle('agent:send', (_event, sessionId, input) => agentService.send(sessionId, input))
   ipcMain.handle('agent:cancel', (_event, sessionId) => agentService.cancel(sessionId))
   ipcMain.handle('agent:respond', (_event, sessionId, requestId, response) =>

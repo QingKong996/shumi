@@ -44,6 +44,24 @@ export type ShumiSessionOptions = {
   effort?: string
 }
 
+export type ShumiHistoryEntry =
+  | {
+      type: 'message'
+      id: string
+      role: ShumiMessageRole
+      content: ShumiMessageContent[]
+      timestamp?: number
+    }
+  | {
+      type: 'tool'
+      id: string
+      name: string
+      input: unknown
+      output: string
+      status: 'running' | 'completed' | 'failed' | 'cancelled'
+      timestamp?: number
+    }
+
 export type ShumiEventPayload =
   | {
       type: 'session.started'

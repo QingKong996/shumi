@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Loader2, Square } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { WorkerAgentOptions } from '@/hooks/use-agent-chat'
@@ -11,6 +11,7 @@ type ChatComposerProps = {
   model: string | null
   effort: string | null
   disabled: boolean
+  sendLocked?: boolean
   running: boolean
   placeholder: string
   onOptionsChange: (options: WorkerAgentOptions) => Promise<boolean>
@@ -23,6 +24,7 @@ function ChatComposer({
   model,
   effort,
   disabled,
+  sendLocked = false,
   running,
   placeholder,
   onOptionsChange,
@@ -48,7 +50,7 @@ function ChatComposer({
   const submit = (): void => {
     const text = value.trim()
 
-    if (!text || disabled) {
+    if (!text || disabled || sendLocked) {
       return
     }
 
@@ -90,7 +92,7 @@ function ChatComposer({
             harness={harness}
             model={model}
             effort={effort}
-            disabled={disabled || running}
+            disabled={disabled || running || sendLocked}
             onChange={onOptionsChange}
           />
 
@@ -110,9 +112,13 @@ function ChatComposer({
               aria-label={t('chat.send')}
               title={t('chat.send')}
               className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary p-0 text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-composer disabled:pointer-events-none disabled:opacity-45"
-              disabled={disabled || value.trim().length === 0}
+              disabled={disabled || sendLocked || value.trim().length === 0}
             >
-              <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2} />
+              {sendLocked ? (
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" strokeWidth={2} />
+              ) : (
+                <ArrowUp aria-hidden="true" className="size-4" strokeWidth={2} />
+              )}
             </button>
           )}
         </div>

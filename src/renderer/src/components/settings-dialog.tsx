@@ -163,7 +163,7 @@ function SettingsDialog({
           className="fixed left-1/2 top-1/2 z-50 flex h-[440px] max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[680px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-surface text-foreground outline-none"
         >
           <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-5">
-            <Dialog.Title className="text-15 font-medium tracking-tight">
+            <Dialog.Title className="text-base font-semibold tracking-tight">
               {t('settings.title')}
             </Dialog.Title>
             <Dialog.Close asChild>
@@ -208,7 +208,7 @@ function SettingsDialog({
             <div className="min-w-0 flex-1 overflow-y-auto p-5">
               {activeCategory === 'general' && (
                 <div className="space-y-3">
-                  <p className="text-sm font-medium text-foreground">
+                  <p className="text-xs font-medium text-muted-foreground">
                     {t('settings.general.title')}
                   </p>
 
@@ -227,9 +227,9 @@ function SettingsDialog({
                             type="button"
                             aria-pressed={selected}
                             className={cn(
-                              'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-13 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                              'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                               selected
-                                ? 'bg-accent font-medium text-accent-foreground'
+                                ? 'bg-accent text-accent-foreground'
                                 : 'text-muted-foreground hover:text-foreground'
                             )}
                             onClick={() => onThemeChange(option.value)}
@@ -258,9 +258,9 @@ function SettingsDialog({
                             lang={language}
                             aria-pressed={selected}
                             className={cn(
-                              'flex h-7 items-center rounded-md px-2.5 text-13 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                              'flex h-7 items-center rounded-md px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                               selected
-                                ? 'bg-accent font-medium text-accent-foreground'
+                                ? 'bg-accent text-accent-foreground'
                                 : 'text-muted-foreground hover:text-foreground'
                             )}
                             onClick={() => void i18n.changeLanguage(language)}
@@ -277,7 +277,7 @@ function SettingsDialog({
               {activeCategory === 'harness' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-4">
-                    <p className="text-sm font-medium text-foreground">
+                    <p className="text-xs font-medium text-muted-foreground">
                       {t('settings.harness.title')}
                     </p>
 

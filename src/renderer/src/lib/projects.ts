@@ -6,6 +6,9 @@ export type WorkerItem = {
   harness: HarnessId
   model: string | null
   effort: string | null
+  imported: boolean
+  sourceSessionId?: string | null
+  sourceSessionCwd?: string | null
 }
 
 export type WorkspaceItem = {
@@ -101,8 +104,14 @@ function findWorkspace(projects: ProjectItem[], workspaceId: string | null): Wor
   return null
 }
 
-export function workerName(workspace: WorkspaceItem): string {
+export function workerName(workspace: WorkspaceItem, preferredName?: string): string {
+  const preferred = preferredName?.replace(/\s+/g, ' ').trim().slice(0, 80)
   const names = new Set(workspace.workers.map((worker) => worker.name))
+
+  if (preferred && !names.has(preferred)) {
+    return preferred
+  }
+
   let index = 1
 
   while (names.has(`Worker ${index}`)) {
@@ -166,12 +175,15 @@ function parseWorker(value: unknown): WorkerItem[] {
   const harness = value.harness
   const model = readOptionalString(value.model)
   const effort = readOptionalString(value.effort)
+  const imported = value.imported === true
+  const sourceSessionId = readOptionalString(value.sourceSessionId)
+  const sourceSessionCwd = readOptionalString(value.sourceSessionCwd)
 
   if (!id || !name || (harness !== 'pi' && harness !== 'codex')) {
     return []
   }
 
-  return [{ id, name, harness, model, effort }]
+  return [{ id, name, harness, model, effort, imported, sourceSessionId, sourceSessionCwd }]
 }
 
 function readString(value: unknown): string | null {
