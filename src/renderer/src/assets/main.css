@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import './base.css';
 
+@source '../../../../node_modules/streamdown/dist/*.js';
+
 @custom-variant dark (&:is(.dark *));
 
 @theme {
@@ -130,6 +132,96 @@
   [role='button']:not(:disabled) {
     cursor: pointer;
   }
+
+  [data-streamdown] input[type='checkbox'] {
+    accent-color: var(--primary);
+  }
+}
+
+[data-streamdown='code-block'] {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+}
+
+[data-streamdown='code-block-header'] {
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-streamdown='code-block-header'] > span {
+  margin-left: 0;
+}
+
+[data-streamdown='code-block'] > :has(> [data-streamdown='code-block-actions']) {
+  top: 0;
+  right: 0.5rem;
+  height: 2.25rem;
+}
+
+[data-streamdown='code-block-actions'] {
+  gap: 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  padding: 0;
+  backdrop-filter: none;
+}
+
+[data-streamdown='code-block-body'] {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  padding: 0.875rem 1rem;
+}
+
+[data-streamdown='code-block-body'] pre {
+  background-color: transparent;
+}
+
+[data-streamdown='raw-code-block'] {
+  border-radius: var(--radius-lg);
+  background-color: var(--muted);
+}
+
+[data-streamdown='table-wrapper'] {
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+}
+
+[data-streamdown='table-wrapper'] > :not(:has(> [data-streamdown='table'])) {
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-streamdown='table-wrapper'] > :has(> [data-streamdown='table']) {
+  border: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background-color: transparent;
+}
+
+[data-streamdown='table-wrapper'] > :first-child:has(> [data-streamdown='table']) {
+  border-radius: var(--radius-lg);
+}
+
+[data-streamdown='table-header'] {
+  background-color: color-mix(in oklab, var(--foreground) 3.5%, transparent);
+}
+
+[data-streamdown='table'] {
+  border-collapse: collapse;
+}
+
+[data-streamdown='table-row'] > :not(:first-child) {
+  border-inline-start: 1px solid var(--border);
 }
 
 @keyframes collapsible-down {

@@ -62,12 +62,17 @@
       "cliNotFound": "Harness executable was not found"
     },
     "retry": "Retry",
+    "occupied": {
+      "title": "This is open in another app",
+      "description": "Close it there to continue here."
+    },
     "sessionNotLinked": "This session is not connected. Import it again to continue.",
     "placeholder": "Ask anything...",
     "sessionEnded": "This session has ended. Create a new worker.",
     "model": "Model",
     "models": "Models",
     "reasoningProcess": "Reasoning",
+    "processSteps": "{{count}} steps",
     "reasoningLevels": {
       "off": "Off",
       "none": "Off",
@@ -145,5 +150,32 @@
   },
   "model": {
     "placeholder": "Select model"
+  },
+  "markdown": {
+    "footnoteLabel": "Footnotes",
+    "footnoteBackLabel": "Back to content",
+    "close": "Close",
+    "copied": "Copied",
+    "copyCode": "Copy code",
+    "copyLink": "Copy link",
+    "copyTable": "Copy table",
+    "copyTableAsCsv": "Copy as CSV",
+    "copyTableAsMarkdown": "Copy as Markdown",
+    "copyTableAsTsv": "Copy as TSV",
+    "downloadFile": "Download file",
+    "downloadImage": "Download image",
+    "downloadTable": "Download table",
+    "downloadTableAsCsv": "Download as CSV",
+    "downloadTableAsMarkdown": "Download as Markdown",
+    "exitFullscreen": "Exit fullscreen",
+    "imageNotAvailable": "Image not available",
+    "openLink": "Open link",
+    "resetView": "Reset view",
+    "tableFormatCsv": "CSV",
+    "tableFormatMarkdown": "Markdown",
+    "tableFormatTsv": "TSV",
+    "viewFullscreen": "View fullscreen",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out"
   }
 }
