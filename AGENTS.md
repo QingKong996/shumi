@@ -48,6 +48,7 @@ Atomic layers: `comments`, `lines`, `deps`, `typecheck`, `build`, `unit`, `prope
      - `src/server/app.ts`: depends only on `src/core/ports/` and `src/core/protocol.ts`.
      - `src/web/`: `lib` / `context` / `adapters` <- `hooks` <- `components` <- `App.tsx` <- `main.tsx`; never imports backend `adapters/`, `server/`, or `core/engine/`.
      - Composition roots (`src/server/index.ts`, `src/web/main.tsx`) may not be imported by any module.
-4. **PR CI**
+4. **PR CI & One-Click Auto-Merge (`scripts/pr-flow.mjs`)**
    - `.github/workflows/ci.yml` runs `npm run check:ci` automatically on every pull request, followed by automatic sharded mutation testing (up to 16 parallel shards via `scripts/mutation-shards.mjs`).
    - Do **not** run mutation testing locally or in local pre-commit checks; mutation testing runs exclusively in GitHub Actions CI.
+   - After obtaining user approval for git push / PR / merge, use `npm run pr:flow` (`node scripts/pr-flow.mjs`) to validate English Conventional Commits and PR title/body (`## Why`, `## What`, `## How`, `## Tests`), run local pre-commit checks, push the feature branch, create/reuse the PR, wait for all chained GitHub Actions CI & mutation shards to pass, auto-merge to `master`, and sync the local base branch. Use `--validate-only` to check commit/PR format locally or `--wait-only` to wait for CI without merging.

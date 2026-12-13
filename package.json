@@ -30,6 +30,7 @@
     "check:comments": "node scripts/check.mjs comments",
     "check:lines": "node scripts/check.mjs lines",
     "check:deps": "node scripts/check.mjs deps",
+    "pr:flow": "node scripts/pr-flow.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {
