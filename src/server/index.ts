@@ -1,6 +1,7 @@
 import { CodexHarnessAdapter } from '../adapters/codex'
 import { LocalWorkspaceBrowser } from '../adapters/fs'
 import { pinoLogger } from '../adapters/logging'
+import { PiHarnessAdapter } from '../adapters/pi'
 import { HarnessRegistry, SessionManager } from '../core'
 import { createShumiServer } from './app'
 
@@ -9,6 +10,7 @@ const port = Number(process.env.SHUMI_PORT ?? process.env.PORT ?? 3333)
 
 const registry = new HarnessRegistry()
 registry.register(new CodexHarnessAdapter({ logger: pinoLogger }))
+registry.register(new PiHarnessAdapter({ logger: pinoLogger }))
 
 const core = new SessionManager(registry, { logger: pinoLogger })
 const workspaceBrowser = new LocalWorkspaceBrowser()

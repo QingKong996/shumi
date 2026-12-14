@@ -18,6 +18,7 @@ import geminiCliMono from '@lobehub/icons-static-svg/icons/geminicli.svg'
 import ollamaMono from '@lobehub/icons-static-svg/icons/ollama.svg'
 import openaiMono from '@lobehub/icons-static-svg/icons/openai.svg'
 import opencodeMono from '@lobehub/icons-static-svg/icons/opencode.svg'
+import piMono from '@lobehub/icons-static-svg/icons/pi.svg'
 import qwenColor from '@lobehub/icons-static-svg/icons/qwen-color.svg'
 import qwenMono from '@lobehub/icons-static-svg/icons/qwen.svg'
 
@@ -37,6 +38,7 @@ const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
   gemini: { mono: geminiMono, color: geminiColor },
   openai: { mono: openaiMono },
   opencode: { mono: opencodeMono },
+  pi: { mono: piMono },
   cursor: { mono: cursorMono },
   copilot: { mono: copilotMono, color: copilotColor },
   githubcopilot: { mono: copilotMono, color: copilotColor },
