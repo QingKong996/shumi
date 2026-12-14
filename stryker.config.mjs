@@ -21,6 +21,10 @@ export default {
     'src/adapters/codex/tool-*.ts',
     'src/adapters/codex/jsonl-rpc.ts',
     'src/adapters/codex/session*.ts',
+    'src/adapters/pi/protocol-helpers.ts',
+    'src/adapters/pi/tool-normalizer.ts',
+    'src/adapters/pi/rpc-transport.ts',
+    'src/adapters/pi/session*.ts',
     'src/web/lib/autoscroll.ts',
     'src/web/lib/chat-groups.ts',
     'src/web/lib/utils.ts'

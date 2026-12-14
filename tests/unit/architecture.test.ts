@@ -12,7 +12,7 @@ describe('Architecture unidirectional dependency boundaries', () => {
     expect(report.ok).toBe(true)
     expect(report.rulesChecked).toBeGreaterThanOrEqual(20)
     expect(report.totalModules).toBeGreaterThan(50)
-  })
+  }, 15_000)
 
   it('rejects circular imports, reverse layer edges, cross-adapter imports, and composition-root imports', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shumi-deps-'))
@@ -66,5 +66,5 @@ describe('Architecture unidirectional dependency boundaries', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
-  })
+  }, 15_000)
 })

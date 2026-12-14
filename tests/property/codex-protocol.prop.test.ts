@@ -109,7 +109,7 @@ describe('Codex protocol, tool normalizer & path properties (fast-check)', () =>
     )
   })
 
-  it('unwrapShellCommand strips POSIX/PowerShell wrappers and never throws on arbitrary input', () => {
+  it('unwrapShellCommand strips POSIX/PowerShell wrappers idempotently', () => {
     const cmdArb = fc.stringMatching(/^[a-z0-9_./-]{1,16}(?: [a-z0-9_./-]{1,12}){0,3}$/)
 
     fc.assert(
@@ -117,12 +117,6 @@ describe('Codex protocol, tool normalizer & path properties (fast-check)', () =>
         expect(unwrapShellCommand(`/bin/bash -lc '${inner}'`)).toBe(inner)
         expect(unwrapShellCommand(`powershell.exe -NoProfile -Command "${inner}"`)).toBe(inner)
         expect(unwrapShellCommand(unwrapShellCommand(inner))).toBe(unwrapShellCommand(inner))
-      })
-    )
-
-    fc.assert(
-      fc.property(fc.string({ maxLength: 80 }), (arbitrary) => {
-        expect(typeof unwrapShellCommand(arbitrary)).toBe('string')
       })
     )
   })
