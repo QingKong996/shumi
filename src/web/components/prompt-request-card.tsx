@@ -11,7 +11,15 @@ type PromptRequestCardProps = {
 
 export function PromptRequestCard({ request, onRespond }: PromptRequestCardProps) {
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({})
-  const [textValues, setTextValues] = useState<Record<string, string>>({})
+  const [textValues, setTextValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {}
+    for (const q of request.questions) {
+      if (q.initialValue !== undefined) {
+        initial[q.id] = q.initialValue
+      }
+    }
+    return initial
+  })
   const [submitting, setSubmitting] = useState(false)
 
   const isSingleApproval =
@@ -119,24 +127,42 @@ export function PromptRequestCard({ request, onRespond }: PromptRequestCardProps
                   })}
                 </div>
               )}
-              {question.allowText && (
-                <input
-                  type="text"
-                  value={textValues[question.id] ?? ''}
-                  onChange={(e) => {
-                    setTextValues((prev) => ({ ...prev, [question.id]: e.target.value }))
-                    if (e.target.value) {
-                      setSelectedOptions((prev) => {
-                        const copy = { ...prev }
-                        delete copy[question.id]
-                        return copy
-                      })
-                    }
-                  }}
-                  placeholder={question.placeholder ?? ''}
-                  className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
-                />
-              )}
+              {question.allowText &&
+                (question.multiline ? (
+                  <textarea
+                    rows={4}
+                    value={textValues[question.id] ?? ''}
+                    onChange={(e) => {
+                      setTextValues((prev) => ({ ...prev, [question.id]: e.target.value }))
+                      if (e.target.value) {
+                        setSelectedOptions((prev) => {
+                          const copy = { ...prev }
+                          delete copy[question.id]
+                          return copy
+                        })
+                      }
+                    }}
+                    placeholder={question.placeholder ?? ''}
+                    className="scrollbar-sleek rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-none focus:ring-1 focus:ring-ring"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={textValues[question.id] ?? ''}
+                    onChange={(e) => {
+                      setTextValues((prev) => ({ ...prev, [question.id]: e.target.value }))
+                      if (e.target.value) {
+                        setSelectedOptions((prev) => {
+                          const copy = { ...prev }
+                          delete copy[question.id]
+                          return copy
+                        })
+                      }
+                    }}
+                    placeholder={question.placeholder ?? ''}
+                    className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+                  />
+                ))}
             </div>
           ))}
 

@@ -17,6 +17,7 @@ import {
   type ToolCallData
 } from '../../src/core'
 import { createShumiServer } from '../../src/server/app'
+import { createPiE2EFixture } from './pi-e2e-fixture'
 
 const ALPHA_DIR = 'C:\\workspace\\alpha'
 const BETA_DIR = 'C:\\workspace\\beta'
@@ -519,6 +520,9 @@ registry.register(
   })
 )
 
+const piFixture = createPiE2EFixture()
+registry.register(piFixture.adapter)
+
 const core = new SessionManager(registry)
 const server = createShumiServer({
   core,
@@ -527,6 +531,16 @@ const server = createShumiServer({
   port: 3411
 })
 
-server.start().catch(() => process.exit(1))
-process.on('SIGINT', () => void server.stop().finally(() => process.exit(0)))
-process.on('SIGTERM', () => void server.stop().finally(() => process.exit(0)))
+const shutdown = (): void => {
+  void server.stop().finally(() => {
+    piFixture.cleanup()
+    process.exit(0)
+  })
+}
+
+server.start().catch(() => {
+  piFixture.cleanup()
+  process.exit(1)
+})
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
